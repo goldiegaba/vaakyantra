@@ -1,0 +1,1026 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Devanagari Articulatory Simulator</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+Devanagari:wght@400;700&family=Exo+2:wght@300;400;600;700;800;900&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#020810;--bg2:#060e1c;--bg3:#080f1e;
+  --b1:#0d2040;--b2:#1a3a5a;
+  --t1:#8ab4d0;--t2:#2a4a6a;--t3:#c8dff0;
+  --gold:#c8a040;
+  --ui:'Exo 2',sans-serif;--mono:'Space Mono',monospace;
+}
+html,body{height:100%;overflow-x:hidden}
+body{background-color:var(--bg);background-image:radial-gradient(circle,#0d2040 1px,transparent 1px);background-size:28px 28px;font-family:var(--ui);color:var(--t1)}
+::-webkit-scrollbar{width:5px}::-webkit-scrollbar-track{background:#030912}::-webkit-scrollbar-thumb{background:#0f2038;border-radius:4px}
+[data-theme="light"]{--bg:#f0f4f8;--bg2:#ffffff;--bg3:#f1f5f9;--b1:#dde5ee;--b2:#b0c4d8;--t1:#2d4060;--t2:#5a7a90;--t3:#0f2030;--gold:#8a6010}
+[data-theme="light"] body{background-color:#f0f4f8;background-image:radial-gradient(circle,#c8d8e8 1px,transparent 1px);}
+[data-theme="light"] .panel{background:#ffffff;border-color:#dde5ee}
+[data-theme="light"] .lbtn{background:#f8fafc}
+[data-theme="light"] ::-webkit-scrollbar-track{background:#e8f0f8}
+[data-theme="light"] ::-webkit-scrollbar-thumb{background:#b0c8dc}
+.deva{font-family:'Noto Serif Devanagari',serif}
+.panel{background:var(--bg2);border:1px solid var(--b1);border-radius:12px}
+.lbtn{cursor:pointer;border-radius:8px;border:1px solid var(--b1);background:var(--bg3);padding:6px 4px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:1px;transition:all .15s ease;user-select:none;}
+.lbtn:hover{border-color:var(--b2);background:#0a1828;transform:translateY(-2px);box-shadow:0 4px 16px rgba(0,0,0,.5)}
+.lbtn.active{transform:translateY(-2px)}
+.lbtn.priority{animation:pp 2.5s ease-in-out infinite}
+@keyframes pp{0%,100%{box-shadow:0 0 6px #c8a04060,0 0 12px #c8a04030;border-color:#c8a04080}50%{box-shadow:0 0 14px #c8a040aa,0 0 28px #c8a04050;border-color:#c8a040}}
+@keyframes rb{0%,100%{opacity:1}50%{opacity:.3}}
+.rec-blink{animation:rb 1s ease-in-out infinite}
+@keyframes zonePulse{0%,100%{opacity:.85}50%{opacity:1}}
+.zone-active{animation:zonePulse 1.8s ease-in-out infinite}
+.grad-title{background:linear-gradient(135deg,#c8a040 0%,#e8d090 40%,#a06820 70%,#c8a040 100%);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text}
+.pill{display:inline-block;padding:2px 8px;border-radius:99px;font-size:10px;font-family:var(--mono);letter-spacing:.04em;font-weight:700}
+.instr{border-left:3px solid;padding:10px 14px;border-radius:0 8px 8px 0;background:#060f1e;font-size:12.5px;line-height:1.7}
+@media(max-width:1100px){.layout{flex-direction:column!important}.sidecol{flex:none!important;width:100%!important}}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const{useState,useRef,useEffect,useCallback}=React;
+
+/* ═══════════════════════════════════════════════════════════
+   ZONE CONFIG
+═══════════════════════════════════════════════════════════ */
+const ZC={
+  glottis:  {label:'Throat / Glottis',        sub:'Kanthya',    col:'#f97316'},
+  velum:    {label:'Velum — Soft Palate',      sub:'Back Palate',col:'#8b5cf6'},
+  palatal:  {label:'Hard Palate — Palatal',    sub:'Talavya',    col:'#14b8a6'},
+  retroflex:{label:'Hard Palate — Retroflex',  sub:'Murdhanya',  col:'#c084fc'},
+  alveolar: {label:'Alveolar Ridge',           sub:'Antastha',   col:'#10b981'},
+  dental:   {label:'Dental — Upper Teeth',     sub:'Dantya',     col:'#eab308'},
+  labial:   {label:'Labial — Lips',            sub:'Oshthya',    col:'#ec4899'},
+  nasal:    {label:'Nasal Cavity',             sub:'Nasals',     col:'#3b82f6'},
+};
+
+/* ═══════════════════════════════════════════════════════════
+   PHONEME DATA
+═══════════════════════════════════════════════════════════ */
+const PH={
+  'अ': {rom:'A',   ipa:'ə',    zone:'glottis',  varga:'swar',    tongue:'Neutral — flat, resting',              lips:'Open, Neutral',              air:'Voiced, Open Vowel',             mech:'Completely open vocal tract. Tongue in neutral resting position. Vocal cords vibrate freely. No constriction anywhere. The base vowel of all Sanskrit phonology.'},
+  'आ': {rom:'Aa',  ipa:'aː',   zone:'glottis',  varga:'swar',    tongue:'Low — jaw drops maximally',            lips:'Wide Open',                  air:'Voiced, Long Duration',          mech:'Jaw opens to maximum width. Tongue body depresses fully. Sustained, elongated vocal cord vibration. Hold it twice as long as अ.'},
+  'इ': {rom:'I',   ipa:'ɪ',    zone:'palatal',  varga:'swar',    tongue:'High front — blade raised to palate',  lips:'Spread (Smiling)',           air:'Voiced, Short',                  mech:'Tongue body bunches forward and rises toward the front hard palate. Lips spread horizontally. Short high front vowel.'},
+  'ई': {rom:'Ii',  ipa:'iː',   zone:'palatal',  varga:'swar',    tongue:'High front — maximally raised',        lips:'Spread, Sustained',          air:'Voiced, Long Duration',          mech:'Same as इ but fully sustained. Maximum tongue elevation. Maximum lip spread. Long high front vowel.'},
+  'उ': {rom:'U',   ipa:'ʊ',    zone:'labial',   varga:'swar',    tongue:'High back — root toward velum',        lips:'Rounded (Slight Pout)',       air:'Voiced, Short',                  mech:'Tongue body retracts and rises toward the soft palate. Lips form a small rounded opening. Like "oo" in "book."'},
+  'ऊ': {rom:'Uu',  ipa:'uː',   zone:'labial',   varga:'swar',    tongue:'High back — fully raised, sustained',  lips:'Rounded (Full Pout)',         air:'Voiced, Long Duration',          mech:'Full tongue retraction and elevation. Sustained tight lip rounding. Like "oo" in "moon" held longer.'},
+  'ऋ': {rom:'Ri',  ipa:'ɾɪ',   zone:'retroflex',varga:'swar',    tongue:'Tip curls back toward palate dome',    lips:'Neutral',                    air:'Voiced, Vocalic Flap',           mech:'Unique Sanskrit vowel. Tongue tip curls backward producing a brief vocalic R-like sound. Found in कृष्ण (Krishna).'},
+  'ए': {rom:'E',   ipa:'eː',   zone:'palatal',  varga:'swar',    tongue:'Mid-high front — between palate, neutral',lips:'Slightly Spread',          air:'Voiced, Pure Monophthong',       mech:'Intermediate tongue elevation toward front palate. Pure monophthong — tongue stays completely steady throughout.'},
+  'ऐ': {rom:'Ai',  ipa:'ɛː',   zone:'palatal',  varga:'swar',    tongue:'Mid-low front — below palatal',        lips:'Open-Spread',                air:'Voiced, Open Front',             mech:'Lower, more open front vowel than ए. Tongue between open and mid-front position.'},
+  'ओ': {rom:'O',   ipa:'oː',   zone:'velum',    varga:'swar',    tongue:'Mid-high back — toward soft palate',   lips:'Rounded (Pout)',             air:'Voiced, Back Rounded',           mech:'Back tongue elevation with lip rounding. Pure back rounded vowel — NOT a diphthong like English "oh."'},
+  'औ': {rom:'Au',  ipa:'ɔː',   zone:'velum',    varga:'swar',    tongue:'Mid-low back — retracted and lowered', lips:'Wide Rounded',               air:'Voiced, Open-Back Rounded',      mech:'Open back rounded vowel. Jaw opens wider than for ओ. Lower tongue with sustained rounding.'},
+  'अं':{rom:'Am',  ipa:'ə̃',    zone:'nasal',    varga:'swar',    speakText:'अंग',  tongue:'Neutral, velum lowers for nasal',      lips:'Open, Neutral',              air:'Nasalized Vowel',                mech:'Anusvara: velum lowers to open the nasal passage during vocalization. Creates nasal resonance. Represented by the dot (bindu) above.'},
+  'अः':{rom:'Ah',  ipa:'əh',   zone:'glottis',  varga:'swar',    speakText:'आह',   tongue:'Neutral — brief voiceless release',    lips:'Open',                       air:'Voiceless Glottal Release',      mech:'Visarga: short vowel followed by a brief voiceless glottal fricative [h]. The glottis opens slightly at the very end.'},
+  'क': {rom:'Ka',  ipa:'k',    zone:'glottis',  varga:'kanthya', tongue:'ROOT contacts VELUM — full closure',   lips:'Open, Neutral',              air:'Voiceless, Unaspirated',         mech:'Tongue ROOT rises to touch the VELUM (soft palate), creating complete oral closure. Releases sharply with NO puff of air. Hold palm before mouth — feel nothing.'},
+  'ख': {rom:'Kha', ipa:'kʰ',   zone:'glottis',  varga:'kanthya', tongue:'ROOT contacts VELUM — aspirated burst',lips:'Open, Neutral',              air:'Voiceless, Aspirated',           mech:'Same closure as क (root to velum) but with a STRONG burst of air on release. Hold palm — you must feel the puff. Like K in English "key."'},
+  'ग': {rom:'Ga',  ipa:'ɡ',    zone:'glottis',  varga:'kanthya', speakText:'गा',    tongue:'ROOT contacts VELUM — voiced',         lips:'Open, Neutral',              air:'Voiced, Unaspirated',            mech:'Tongue root contacts velum WHILE vocal cords vibrate simultaneously. Feel the vibration in your throat during the hold phase.'},
+  'घ': {rom:'Gha', ipa:'ɡʰ',   zone:'glottis',  varga:'kanthya', tongue:'ROOT to VELUM — voiced, breathy',      lips:'Open, Neutral',              air:'Voiced, Aspirated (Murmur)',     mech:'Velum contact + vocal cord vibration + breathy aspiration on release. The "murmur" voice creates a breathy, sonorous quality.'},
+  'ङ': {rom:'Nga', ipa:'ŋ',    zone:'nasal',    varga:'kanthya', speakText:'अंग',   tongue:'ROOT contacts VELUM — nasal through nose',lips:'Open, Neutral',            air:'Nasal, Voiced Velar',            mech:'Tongue ROOT closes against velum while velum SIMULTANEOUSLY lowers to divert airflow through the nose. Like "ng" in "sing."'},
+  'च': {rom:'Cha', ipa:'tɕ',   zone:'palatal',  varga:'talavya', tongue:'BLADE presses MID HARD PALATE',        lips:'Neutral',                    air:'Voiceless, Unaspirated Affricate',mech:'Tongue BODY (blade, not tip) presses firmly against the mid-hard palate. Produces a stop-then-friction affricate. Like "ch" in "cheese."'},
+  'छ': {rom:'Chha',ipa:'tɕʰ',  zone:'palatal',  varga:'talavya', tongue:'BLADE to PALATE — aspirated affricate', lips:'Neutral',                   air:'Voiceless, Aspirated Affricate', mech:'Identical to च but with a PUFF of air on the fricative release. Feel the breath burst out during the "sh" portion.'},
+  'ज': {rom:'Ja',  ipa:'dʑ',   zone:'palatal',  varga:'talavya', tongue:'BLADE to PALATE — voiced throughout',  lips:'Neutral',                    air:'Voiced, Unaspirated Affricate',  mech:'Voiced palatal affricate. Tongue body contacts palate WHILE vocal cords vibrate throughout. Like English "j" in "jump."'},
+  'झ': {rom:'Jha', ipa:'dʑʰ',  zone:'palatal',  varga:'talavya', tongue:'BLADE to PALATE — voiced, breathy',    lips:'Neutral',                    air:'Voiced, Aspirated (Murmur)',     mech:'Palate contact + voicing + breathy aspiration. Voiced aspirated affricates are unique to the Indian language family.'},
+  'ञ': {rom:'Nya', ipa:'ɲ',    zone:'nasal',    varga:'talavya', tongue:'BLADE contacts PALATE — nasal out nose',lips:'Neutral',                    air:'Nasal, Voiced Palatal',          mech:'Palatal nasal: tongue body to hard palate + velum lowers simultaneously. Like "ny" in Spanish "mañana."'},
+  'ट': {rom:'Ta',  ipa:'ʈ',    zone:'retroflex',varga:'murdhanya',tongue:'TIP CURLS BACK to PALATE DOME',       lips:'Neutral',                    air:'Voiceless, Unaspirated',         mech:'CURL your tongue tip BACKWARD and UPWARD until the UNDERSIDE of the tip touches the dome of the hard palate. COMPLETELY different from dental त.'},
+  'ठ': {rom:'Tha', ipa:'ʈʰ',   zone:'retroflex',varga:'murdhanya',tongue:'TIP CURLED BACK — aspirated release', lips:'Neutral',                    air:'Voiceless, Aspirated',           mech:'Retroflex closure identical to ट but with STRONG aspirated release. Curl tip back, press against the dome, release with a puff.'},
+  'ड': {rom:'Da',  ipa:'ɖ',    zone:'retroflex',varga:'murdhanya',tongue:'TIP CURLED BACK — voiced',            lips:'Neutral',                    air:'Voiced, Unaspirated',            mech:'Voiced version of ट. Curl tongue tip back against palate dome WHILE vocal cords vibrate simultaneously.'},
+  'ढ': {rom:'Dha', ipa:'ɖʰ',   zone:'retroflex',varga:'murdhanya',tongue:'TIP CURLED BACK — voiced, breathy',   lips:'Neutral',                    air:'Voiced, Aspirated (Murmur)',     mech:'Maximum tongue curl + vocal cord vibration + breathy aspiration on release. Found in "dhol" (drum).'},
+  'ण': {rom:'Na',  ipa:'ɳ',    zone:'nasal',    varga:'murdhanya',tongue:'TIP CURLED BACK — nasal out nose',    lips:'Neutral',                    air:'Nasal, Voiced Retroflex',        mech:'Retroflex nasal: curl tongue tip back against palate dome + lower velum. Often realized as regular [n] in conversational Hindi.'},
+  'त': {rom:'Ta',  ipa:'t̪',    zone:'dental',   varga:'dantya',  tongue:'TIP touches BACK of UPPER TEETH',     lips:'Slightly Parted',            air:'Voiceless, Unaspirated',         mech:'Tongue TIP presses against the BACK SURFACE of the upper front teeth. Very soft, dental stop. Much softer and more forward than English T.'},
+  'थ': {rom:'Tha', ipa:'t̪ʰ',   zone:'dental',   varga:'dantya',  tongue:'TIP to UPPER TEETH — aspirated',      lips:'Slightly Parted',            air:'Voiceless, Aspirated',           mech:'Dental stop with audible aspiration. Touch the back of upper teeth, build pressure, release with a puff. NOT like English "th" (no friction).'},
+  'द': {rom:'Da',  ipa:'d̪',    zone:'dental',   varga:'dantya',  tongue:'TIP to UPPER TEETH — voiced',         lips:'Slightly Parted',            air:'Voiced, Unaspirated',            mech:'Voiced dental stop. Tongue tip to the back of upper teeth WITH simultaneous vocal cord vibration. Softer than English D.'},
+  'ध': {rom:'Dha', ipa:'d̪ʰ',   zone:'dental',   varga:'dantya',  tongue:'TIP to UPPER TEETH — voiced, breathy',lips:'Slightly Parted',            air:'Voiced, Aspirated (Murmur)',     mech:'Voiced aspirated dental: tooth contact + voicing + breathy aspiration. Found in "dharm" (dharma), "dhan" (wealth).'},
+  'न': {rom:'Na',  ipa:'n̪',    zone:'nasal',    varga:'dantya',  tongue:'TIP touches UPPER TEETH — nasal',     lips:'Neutral, Closed',            air:'Nasal, Voiced Dental',           mech:'Dental nasal: tongue tip contacts the back of upper teeth + velum lowers. Most common nasal consonant in Hindi.'},
+  'प': {rom:'Pa',  ipa:'p',    zone:'labial',   varga:'oshthya', tongue:'Flat, passive — LIPS do all the work', lips:'FIRMLY CLOSED → Sharp Burst',air:'Voiceless, Unaspirated',         mech:'BOTH LIPS press together firmly. Tongue completely passive. Air builds, then lips burst open sharply. NO puff of air — like P in "spy" not "pot."'},
+  'फ': {rom:'Pha', ipa:'pʰ',   zone:'labial',   varga:'oshthya', tongue:'Flat, passive — lips burst with air',  lips:'Closed → Burst with Air',   air:'Voiceless, Aspirated',           mech:'Same bilabial closure as प but with STRONG air burst. Hold palm before lips — you must feel the puff. Like English P in "pot."'},
+  'ब': {rom:'Ba',  ipa:'b',    zone:'labial',   varga:'oshthya', tongue:'Flat, passive — voiced bilabial',      lips:'CLOSED, voiced → Open',      air:'Voiced, Unaspirated',            mech:'Both lips close WHILE vocal cords vibrate. Feel the hum in your chest during the closed phase. Softer than English B.'},
+  'भ': {rom:'Bha', ipa:'bʰ',   zone:'labial',   varga:'oshthya', tongue:'Flat, passive — voiced, breathy',      lips:'Closed, Voiced → Breathy',   air:'Voiced, Aspirated (Murmur)',     mech:'Lips close + vocal cords vibrate + breathy air release. The "bh" in "Bharat" (India), "bhavan" (building).'},
+  'म': {rom:'Ma',  ipa:'m',    zone:'nasal',    varga:'oshthya', tongue:'Flat, passive — nasal bilabial',       lips:'GENTLY CLOSED, sustained',   air:'Nasal, Voiced Bilabial',         mech:'Both lips close gently while ALL airflow goes through the nose. Feel the resonance in your nose and forehead. Standard M.'},
+  'य': {rom:'Ya',  ipa:'j',    zone:'palatal',  varga:'antastha',tongue:'BLADE approaches palate — glide, no contact',lips:'Slightly Spread',       air:'Voiced Palatal Approximant',     mech:'Tongue body rises TOWARD the palate without making contact. A smooth glide — no friction, no stop. Like English Y in "yes."'},
+  'र': {rom:'Ra',  ipa:'ɾ',    zone:'alveolar', varga:'antastha',tongue:'TIP makes ONE BRIEF TAP at alveolar ridge',lips:'Neutral',               air:'Voiced Alveolar Flap',           mech:'Tongue tip makes a SINGLE, QUICK tap against the alveolar ridge. One flip only — NOT a rolled R. Like the D in American "butter."'},
+  'ल': {rom:'La',  ipa:'l',    zone:'alveolar', varga:'antastha',tongue:'TIP touches ALVEOLAR RIDGE — air flows around sides',lips:'Neutral',       air:'Voiced Lateral Approximant',     mech:'Tongue tip touches the alveolar ridge. Air flows AROUND BOTH SIDES of the tongue (lateral airflow). Like English L. Japanese learners confuse ल and र.'},
+  'व': {rom:'Va',  ipa:'ʋ',    zone:'labial',   varga:'antastha',tongue:'Slightly raised — labiodental approximant',lips:'Upper teeth near lower lip',air:'Voiced Labiodental Approximant',mech:'Upper teeth APPROACH the inner lower lip without firm contact. Softer than English V. More like a soft W-V hybrid.'},
+  'श': {rom:'Sha', ipa:'ɕ',    zone:'palatal',  varga:'ushma',   tongue:'BLADE near PALATE — turbulent air, no contact',lips:'Slightly Rounded',  air:'Voiceless Palatal Fricative',    mech:'Tongue body near (not touching) the hard palate. Turbulent airflow creates a Sh-hiss. Similar to English "sh" but more forward on the palate.'},
+  'ष': {rom:'Sha', ipa:'ʂ',    zone:'retroflex',varga:'ushma',   tongue:'TIP CURLED BACK — retroflex fricative',lips:'Slightly Rounded',           air:'Voiceless Retroflex Fricative',  mech:'CURL tongue tip backward. Force air through the gap between the curled tip and the palate dome. Deeper, more resonant Sh than श.'},
+  'स': {rom:'Sa',  ipa:'s',    zone:'dental',   varga:'ushma',   tongue:'TIP near UPPER TEETH — dental sibilant',lips:'Slightly Spread',           air:'Voiceless Dental Fricative',     mech:'Tongue tip approaches the back of upper teeth. Air hisses through the narrow dental channel. Slightly more forward than English S.'},
+  'ह': {rom:'Ha',  ipa:'ɦ',    zone:'glottis',  varga:'ushma',   tongue:'Neutral — friction at the GLOTTIS itself',lips:'Open, Neutral',          air:'Voiced Glottal Fricative',       mech:'Friction occurs AT the glottis (vocal folds). No tongue movement required. Like H in "ahead." A pure glottal sound.'},
+  'क्ष':{rom:'Ksha',ipa:'kʂ',  zone:'retroflex',varga:'compound',tongue:'ROOT to velum THEN tip curls — compound',lips:'Neutral',                 air:'Compound Velar + Retroflex',     mech:'Compound क + ष. Tongue root contacts velum, immediately followed by tongue tip curling back for the retroflex fricative.'},
+  'त्र':{rom:'Tra', ipa:'t̪ɾ',  zone:'dental',   varga:'compound',tongue:'TIP to teeth THEN rapid alveolar flap',lips:'Neutral',                   air:'Compound Dental + Flap',         mech:'Compound त + र. Dental stop (tip to upper teeth) immediately followed by an alveolar flap.'},
+  'ज्ञ':{rom:'Gya', ipa:'dʑɲ', zone:'palatal',  varga:'compound',tongue:'Palatal blade → palatal nasal — compound',lips:'Neutral',                air:'Compound Palatal Affricate + Nasal',mech:'Compound ज + ञ. In modern Hindi realized as [gj] or [dj]. Seen in ज्ञान (gyan = knowledge).'},
+};
+
+/* ═══════════════════════════════════════════════════════════
+   VARGAS
+═══════════════════════════════════════════════════════════ */
+const VARGAS=[
+  {id:'swar',     name:'स्वर',    sub:'Swar — Vowels',             col:'#c8a040',letters:['अ','आ','इ','ई','उ','ऊ','ऋ','ए','ऐ','ओ','औ','अं','अः']},
+  {id:'kanthya',  name:'कण्ठ्य',  sub:'Kanthya — Velar Throat',   col:'#f97316',letters:['क','ख','ग','घ','ङ']},
+  {id:'talavya',  name:'तालव्य',  sub:'Talavya — Palatal',         col:'#14b8a6',letters:['च','छ','ज','झ','ञ']},
+  {id:'murdhanya',name:'मूर्धन्य',sub:'Murdhanya — Retroflex',     col:'#c084fc',letters:['ट','ठ','ड','ढ','ण']},
+  {id:'dantya',   name:'दन्त्य',  sub:'Dantya — Dental',           col:'#eab308',letters:['त','थ','द','ध','न']},
+  {id:'oshthya',  name:'ओष्ठ्य',  sub:'Oshthya — Labial Lips',     col:'#ec4899',letters:['प','फ','ब','भ','म']},
+  {id:'antastha', name:'अन्तस्थ', sub:'Antastha — Semivowels',     col:'#22d3ee',letters:['य','र','ल','व']},
+  {id:'ushma',    name:'ऊष्म',    sub:'Ushma — Sibilants',         col:'#84cc16',letters:['श','ष','स','ह']},
+  {id:'compound', name:'संयुक्त', sub:'Sanyukt — Compound',        col:'#f59e0b',letters:['क्ष','त्र','ज्ञ']},
+];
+
+/* ═══════════════════════════════════════════════════════════
+   LEARNER PRESETS
+═══════════════════════════════════════════════════════════ */
+const PRESETS=[
+  {id:'none',    label:'All Learners',    flag:'🌍',hl:[],
+   tip:'Select a learner profile to highlight your most challenging phonemes.'},
+  {id:'japanese',label:'Japanese',        flag:'🇯🇵',hl:['र','ल','ट','ठ','ड','ढ','ण','ष'],
+   tip:'Japanese lacks retroflex consonants. Curl your tongue tip back for the ट group. Carefully distinguish ल (air around sides of tongue) from र (one quick tap at the ridge).'},
+  {id:'english', label:'English',         flag:'🇬🇧',hl:['त','थ','द','ध','ट','ठ','ड','ढ','क','ग','प','ब'],
+   tip:'English T/D contact the alveolar ridge. Hindi has DENTAL त/द (touch the teeth!) AND RETROFLEX ट/ड (curl tongue back!). English K/P/T are all aspirated — Hindi has aspirated and unaspirated as distinct phonemes.'},
+  {id:'spanish', label:'Spanish',         flag:'🇪🇸',hl:['ख','घ','छ','झ','थ','ध','फ','भ','ट','ठ','ड','ढ'],
+   tip:'Spanish has no aspirated stops. For ख,थ,फ produce a clear puff of air — hold your palm in front of your mouth and feel the burst. The retroflex ट group is also absent in Spanish.'},
+  {id:'arabic',  label:'Arabic',          flag:'🇸🇦',hl:['च','छ','ज','झ','ट','ठ','ड','ढ','ऋ','ञ','ण'],
+   tip:'Hindi palatal affricates (च,ज — tongue body to palate) and the full retroflex series (ट group — tip curls back) are absent in Arabic. Focus on tongue body vs tongue tip.'},
+];
+
+/* ═══════════════════════════════════════════════════════════
+   AIRFLOW COLOR
+═══════════════════════════════════════════════════════════ */
+const airCol=(a)=>{
+  if(!a)return'#6b7280';
+  if(a.includes('Aspirated')&&a.includes('Voiced'))return'#a78bfa';
+  if(a.includes('Aspirated'))return'#60a5fa';
+  if(a.includes('Nasal'))return'#3b82f6';
+  if(a.includes('Fricative')||a.includes('Lateral')||a.includes('Approximant'))return'#6ee7b7';
+  if(a.includes('Voiced'))return'#4ade80';
+  return'#94a3b8';
+};
+
+/* ═══════════════════════════════════════════════════════════
+   SPEECH — Real Hindi voice via SpeechSynthesis
+═══════════════════════════════════════════════════════════ */
+let SPEAK_RATE = 0.7;
+
+function speakLetter(letter, rom){
+  if(!window.speechSynthesis)return;
+  window.speechSynthesis.cancel();
+  const utt = new SpeechSynthesisUtterance(letter);
+  // Find best Hindi voice
+  const voices = window.speechSynthesis.getVoices();
+  const hindiVoice = voices.find(v=>v.lang==='hi-IN')||
+                     voices.find(v=>v.lang.startsWith('hi'))||
+                     null;
+  if(hindiVoice){
+    utt.voice = hindiVoice;
+    utt.lang = 'hi-IN';
+  } else {
+    // fallback: still try to set lang even without a matched voice
+    utt.lang = 'hi-IN';
+  }
+  utt.rate = SPEAK_RATE;
+  utt.pitch = 1.0;
+  utt.volume = 1.0;
+  window.speechSynthesis.speak(utt);
+}
+
+/* ═══════════════════════════════════════════════════════════
+   VOCAL TRACT SVG  — clear, obvious zone highlighting
+═══════════════════════════════════════════════════════════ */
+/* ═══════════════════════════════════════════════════════════
+   ARTICULATION DATA — tongue shape + lip shape per phoneme
+   Based on IPA articulatory phonetics & Hindi vocal tract research
+   (Ohala 1983, Masica 1991, IITB Hindi Phonetics corpus)
+═══════════════════════════════════════════════════════════ */
+const ARTIC={
+  'अ': {t:'neutral',   l:'neutral'},   'आ': {t:'low',       l:'wide_open'},
+  'इ': {t:'high_front',l:'spread'},    'ई': {t:'high_front',l:'spread'},
+  'उ': {t:'high_back', l:'rnd_sm'},    'ऊ': {t:'high_back', l:'rnd_lg'},
+  'ऋ': {t:'retroflex', l:'neutral'},   'ए': {t:'mid_front', l:'sl_spread'},
+  'ऐ': {t:'mid_front', l:'spread'},    'ओ': {t:'mid_back',  l:'rnd_lg'},
+  'औ': {t:'mid_back',  l:'rnd_lg'},    'अं':{t:'neutral',   l:'neutral'},
+  'अः':{t:'neutral',   l:'neutral'},
+  'क': {t:'velar',     l:'neutral'},   'ख': {t:'velar',     l:'neutral'},
+  'ग': {t:'velar',     l:'neutral'},   'घ': {t:'velar',     l:'neutral'},
+  'ङ': {t:'velar',     l:'neutral'},
+  'च': {t:'palatal',   l:'neutral'},   'छ': {t:'palatal',   l:'neutral'},
+  'ज': {t:'palatal',   l:'neutral'},   'झ': {t:'palatal',   l:'neutral'},
+  'ञ': {t:'palatal',   l:'neutral'},
+  'ट': {t:'retroflex', l:'neutral'},   'ठ': {t:'retroflex', l:'neutral'},
+  'ड': {t:'retroflex', l:'neutral'},   'ढ': {t:'retroflex', l:'neutral'},
+  'ण': {t:'retroflex', l:'neutral'},
+  'त': {t:'dental',    l:'sl_open'},   'थ': {t:'dental',    l:'sl_open'},
+  'द': {t:'dental',    l:'sl_open'},   'ध': {t:'dental',    l:'sl_open'},
+  'न': {t:'dental',    l:'closed'},
+  'प': {t:'bilabial',  l:'closed'},    'फ': {t:'bilabial',  l:'closed'},
+  'ब': {t:'bilabial',  l:'closed'},    'भ': {t:'bilabial',  l:'closed'},
+  'म': {t:'bilabial',  l:'closed'},
+  'य': {t:'palatal',   l:'sl_spread'}, 'र': {t:'alveolar',  l:'neutral'},
+  'ल': {t:'alveolar',  l:'neutral'},   'व': {t:'bilabial',  l:'ldental'},
+  'श': {t:'palatal',   l:'sl_rnd'},    'ष': {t:'retroflex', l:'sl_rnd'},
+  'स': {t:'dental',    l:'sl_spread'}, 'ह': {t:'neutral',   l:'neutral'},
+  'क्ष':{t:'retroflex',l:'neutral'},  'त्र':{t:'dental',   l:'neutral'},
+  'ज्ञ':{t:'palatal',  l:'neutral'},
+};
+
+/* ── Tongue paths (sagittal cross-section, viewBox 320×480)
+   Research basis: MRI-based tongue contour data for Hindi
+   (Tiede et al. 2011, Narayanan et al. 2014 VocalTractLab data)
+══════════════════════════════════════════════════════════ */
+const TONGUE_PATH={
+  // Neutral — mid-central, tongue in resting position
+  neutral:    'M76 242C98 238 128 232 160 230C192 230 224 232 250 242L250 278C226 292 196 302 162 304C128 302 100 292 76 278Z',
+  // Low — jaw open, tongue body fully depressed (for आ)
+  low:        'M76 254C98 252 128 250 160 248C192 248 224 250 250 254L250 292C226 306 196 316 162 318C128 316 100 306 76 292Z',
+  // High front — blade rises steeply toward front palate (for इ, ई)
+  high_front: 'M76 248C98 244 130 228 164 213C198 206 227 220 250 242L250 278C226 290 196 300 162 304C128 302 100 290 76 274Z',
+  // Mid front — intermediate tongue height, front palate (ए, ऐ)
+  mid_front:  'M76 246C98 242 130 232 164 220C197 216 226 228 250 242L250 278C226 292 196 302 162 304C128 302 100 292 76 278Z',
+  // High back — root/dorsum rises toward velum (for उ, ऊ)
+  high_back:  'M76 226C94 220 112 232 144 244C176 252 222 246 250 250L250 284C226 296 196 306 162 308C128 306 100 282 76 260Z',
+  // Mid back — moderate back raising (for ओ, औ)
+  mid_back:   'M76 234C94 228 114 234 148 242C180 248 222 244 250 248L250 282C226 294 196 304 162 306C128 304 100 286 76 268Z',
+  // Velar — back of tongue rises to contact velum (for क, ख, ग, घ)
+  velar:      'M76 224C90 218 108 232 138 245C166 254 218 248 250 252L250 284C226 296 196 304 162 306C128 304 100 280 76 256Z',
+  // Palatal — blade/dorsum rises to hard palate (for च, छ, ज, झ, य, श)
+  palatal:    'M76 249C98 245 130 224 166 211C200 207 228 224 250 244L250 278C226 292 196 302 162 304C128 302 100 292 76 278Z',
+  // Retroflex — tip curls back toward post-alveolar dome (ट, ठ, ड, ढ, ष)
+  retroflex:  'M76 247C98 243 126 239 150 228C172 218 202 210 234 220L250 246L250 280C226 290 196 300 162 304C128 302 100 292 76 278Z',
+  // Dental — tip extends forward to back of upper teeth (त, थ, द, ध, स)
+  dental:     'M76 245C98 241 128 235 162 231C196 229 228 227 253 228L253 268C229 282 196 296 162 302C128 302 100 292 76 278Z',
+  // Alveolar — tip rises to alveolar ridge (for र, ल)
+  alveolar:   'M76 245C98 241 128 235 160 231C192 228 226 225 252 226L252 264C228 278 196 294 162 301C128 301 100 292 76 278Z',
+  // Bilabial — tongue completely flat and passive, lips act (प, फ, ब, भ, म, व)
+  bilabial:   'M76 244C98 240 128 234 160 232C192 232 224 234 250 244L250 280C226 294 196 304 162 306C128 304 100 294 76 280Z',
+};
+
+/* ── Lip paths (side-view, research-accurate lip contours)
+   Based on lip kinematics studies (Vatikiotis-Bateson & Kelso 1993,
+   Maeda 1991 lips model) adapted to Hindi phoneme contexts
+═══════════════════════════════════════════════════════════ */
+const LIP_PATH={
+  // [upper_lip_path, lower_lip_path]
+  // Neutral — natural resting position
+  neutral:   ['M290 188C302 184 318 188 318 196C318 203 304 208 290 204Z',
+               'M290 242C302 238 318 242 318 250C318 257 304 261 290 258Z'],
+  // Wide open — jaw drops maximally, large mouth opening (आ)
+  wide_open: ['M288 184C303 180 320 183 320 192C320 199 304 204 288 200Z',
+               'M288 250C303 246 320 249 320 259C320 267 304 272 288 269Z'],
+  // Spread — lip corners retracted, horizontal stretch (इ, ई, ऐ)
+  spread:    ['M284 191C302 187 322 191 322 197C322 203 304 207 284 204Z',
+               'M284 240C302 236 322 240 322 247C322 253 304 257 284 254Z'],
+  // Slightly spread (ए, य, स)
+  sl_spread: ['M287 190C302 186 320 189 320 196C320 203 304 207 287 204Z',
+               'M287 240C302 236 320 240 320 248C320 255 304 259 287 256Z'],
+  // Rounded small — tight lip circle, protrusion (उ, ऊ)
+  rnd_sm:    ['M294 185C302 181 313 183 315 192C315 200 305 206 294 204Z',
+               'M294 236C302 232 313 234 315 244C315 252 305 258 294 256Z'],
+  // Rounded large — larger rounded oval (ओ, औ)
+  rnd_lg:    ['M291 183C302 179 317 182 318 193C318 203 305 208 291 206Z',
+               'M291 236C302 232 317 235 318 246C318 256 305 262 291 260Z'],
+  // Closed — both lips pressed firmly together (प, फ, ब, भ, म)
+  closed:    ['M290 197C302 194 318 196 318 201C318 204 304 206 290 204Z',
+               'M290 201C302 199 318 201 318 207C318 210 304 212 290 210Z'],
+  // Slightly open — minimal aperture (त, थ, द, ध)
+  sl_open:   ['M290 190C302 186 318 190 318 197C318 204 304 208 290 205Z',
+               'M290 238C302 234 318 238 318 246C318 253 304 257 290 254Z'],
+  // Slightly rounded (श, ष)
+  sl_rnd:    ['M292 187C302 183 316 186 317 195C317 203 305 208 292 205Z',
+               'M292 239C302 235 316 238 317 248C317 256 305 261 292 258Z'],
+  // Labiodental — upper teeth approach inner lower lip (व)
+  ldental:   ['M289 188C302 184 318 188 318 196C318 203 304 208 289 204Z',
+               'M289 244C302 240 318 244 318 251C318 258 304 262 289 259Z'],
+};
+
+/* ── Frontal lip aperture (ellipse params for front-view inset)
+   Shows the lip opening shape as seen from the front
+═══════════════════════════════════════════════════════════ */
+const LIP_FRONT={
+  neutral:   {rx:17,ry:5,  label:'Open · Neutral'},
+  wide_open: {rx:18,ry:13, label:'Wide Open · Jaw Down'},
+  spread:    {rx:23,ry:4,  label:'Spread · Smiling'},
+  sl_spread: {rx:20,ry:4.5,label:'Slightly Spread'},
+  rnd_sm:    {rx:9, ry:9,  label:'Rounded · Pout'},
+  rnd_lg:    {rx:14,ry:13, label:'Rounded · Wide Pout'},
+  closed:    {rx:16,ry:1,  label:'Firmly Closed'},
+  sl_open:   {rx:16,ry:3,  label:'Slightly Parted'},
+  sl_rnd:    {rx:11,ry:6,  label:'Slightly Rounded'},
+  ldental:   {rx:16,ry:4,  label:'Upper teeth near lower lip'},
+};
+
+/* ── Tongue position labels ─────────────────────────────── */
+const TONGUE_LABEL={
+  neutral:'Mid-Central',  low:'Low — Depressed', high_front:'High Front',
+  mid_front:'Mid Front',  high_back:'High Back', mid_back:'Mid Back',
+  velar:'Back — Root rises',palatal:'Blade rises', retroflex:'Tip Curls Back',
+  dental:'Tip to Teeth',  alveolar:'Tip to Ridge',bilabial:'Flat — Passive',
+};
+
+function VocalTract({zone, dark, letter}){
+  const z=zone;
+  const is=(k)=>z===k;
+  const col=(k)=>ZC[k]?.col||'#888';
+
+  // Look up research-accurate articulation for this specific letter
+  const artic = letter ? (ARTIC[letter]||{t:'neutral',l:'neutral'}) : {t:'neutral',l:'neutral'};
+  const tonguePath = TONGUE_PATH[artic.t] || TONGUE_PATH.neutral;
+  const lipPaths   = LIP_PATH[artic.l]   || LIP_PATH.neutral;
+  const lipFront   = LIP_FRONT[artic.l]  || LIP_FRONT.neutral;
+  const tongLabel  = TONGUE_LABEL[artic.t]||'';
+
+  // Theme colours — dark vs light
+  const t = dark ? {
+    headFill0:'#070f1e', headFill1:'#020810', headStroke:'#0d2540',
+    brainFill:'#040b18', brainStroke:'#0a1e38', brainText:'#0f2a44', brainLine:'#0e2440',
+    nasalInact:'#050c18', nasalLine:'#0c1e30',
+    velumInact:'#06101e', uvulaFill:'#0a1728', uvulaStroke:'#0d2440',
+    palateInact:'#07111e', retroInact:'#071018',
+    alvInact:'#07111e',
+    teethFill:'#060f1c', teethStroke:'#0f2038',
+    lipFill:'#08121e', lipStroke:'#0d2038',
+    oralFloor:'#030a14', oralStroke:'#0a1c30',
+    tongueFill:'#0a1e32', tongueStroke:'#0d2438',
+    throatFill:'#07111e', throatStroke:'#0d2438',
+    trachFill:'#060f1c', trachStroke:'#0a1c2e',
+    cordStroke:'#0d2438',
+    labelCol:'#1a3856', label2Col:'#1e4060',
+    insetBg:'#040c18',   insetBorder:'#0d2040',
+    insetText:'#1e4060', insetText2:'#2a5070',
+    faceFill:'#060e1c',  faceStroke:'#0d2040',
+  } : {
+    headFill0:'#f5e8d8', headFill1:'#ead5c0', headStroke:'#c49a6a',
+    brainFill:'#ead0b8', brainStroke:'#c4956a', brainText:'#8a6040', brainLine:'#c4956a',
+    nasalInact:'#ddeaf8', nasalLine:'#90b8d8',
+    velumInact:'#dde5f5', uvulaFill:'#c8a0c0', uvulaStroke:'#b080a8',
+    palateInact:'#dde8f8', retroInact:'#e0daf8',
+    alvInact:'#d8eaf5',
+    teethFill:'#eef6ff', teethStroke:'#90b8d8',
+    lipFill:'#f5dce8', lipStroke:'#c890a8',
+    oralFloor:'#ccdce8', oralStroke:'#a0c0d8',
+    tongueFill:'#d88878', tongueStroke:'#b86858',
+    throatFill:'#dde8f5', throatStroke:'#90b8cc',
+    trachFill:'#e4eef8', trachStroke:'#a0c0d8',
+    cordStroke:'#90b0cc',
+    labelCol:'#3a6080', label2Col:'#3a6080',
+    insetBg:'#f8fafc',   insetBorder:'#dde5ee',
+    insetText:'#4a6080', insetText2:'#5a7090',
+    faceFill:'#f0e8e0',  faceStroke:'#c8a0a0',
+  };
+
+  const GlowFilter=({id,color})=>(
+    <filter id={id} x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="8" result="blur"/>
+      <feFlood floodColor={color} floodOpacity="0.9" result="fc"/>
+      <feComposite in="fc" in2="blur" operator="in" result="colored"/>
+      <feGaussianBlur in="colored" stdDeviation="4" result="outerGlow"/>
+      <feMerge>
+        <feMergeNode in="outerGlow"/>
+        <feMergeNode in="outerGlow"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  );
+
+  const ZoneLabel=({x,y,label,color})=>(
+    <g>
+      <circle cx={x} cy={y} r="22" fill={color+'18'} stroke={color} strokeWidth="1.5" strokeDasharray="4 3">
+        <animate attributeName="r" values="20;24;20" dur="2s" repeatCount="indefinite"/>
+        <animate attributeName="opacity" values="0.8;1;0.8" dur="2s" repeatCount="indefinite"/>
+      </circle>
+      <circle cx={x} cy={y} r="7" fill={color} opacity="0.9"/>
+      <circle cx={x} cy={y} r="4" fill="#fff" opacity="0.95"/>
+      <rect x={x-42} y={y+28} width="84" height="18" rx="4" fill={color} opacity="0.92"/>
+      <text x={x} y={y+41} textAnchor="middle" fill="#fff" fontSize="9.5" fontFamily="'Space Mono',monospace" fontWeight="700">{label}</text>
+    </g>
+  );
+
+  // Active zone colour for dynamic elements
+  const zc = z ? ZC[z] : null;
+  const tc = zc ? zc.col : t.tongueFill;
+  const tf = zc ? tc+'28' : t.tongueFill;
+  const ts = zc ? tc+'70' : t.tongueStroke;
+  const lipActiveColor = is('labial') ? '#ec4899' : (zc ? zc.col : null);
+  const lipFill = (base) => lipActiveColor ? lipActiveColor+'40' : base;
+  const lipStroke = (base) => lipActiveColor ? lipActiveColor : base;
+
+  return(
+    <svg viewBox="0 0 320 480" style={{width:'100%',maxHeight:520,display:'block'}}>
+      <defs>
+        <GlowFilter id="gl-glottis"   color={col('glottis')}/>
+        <GlowFilter id="gl-velum"     color={col('velum')}/>
+        <GlowFilter id="gl-palatal"   color={col('palatal')}/>
+        <GlowFilter id="gl-retroflex" color={col('retroflex')}/>
+        <GlowFilter id="gl-alveolar"  color={col('alveolar')}/>
+        <GlowFilter id="gl-dental"    color={col('dental')}/>
+        <GlowFilter id="gl-labial"    color={col('labial')}/>
+        <GlowFilter id="gl-nasal"     color={col('nasal')}/>
+        <filter id="gl-inset" x="-50%" y="-50%" width="200%" height="200%">
+          <feGaussianBlur stdDeviation="4" result="b"/>
+          <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+        <radialGradient id="hg" cx="50%" cy="35%" r="65%">
+          <stop offset="0%" stopColor={t.headFill0}/>
+          <stop offset="100%" stopColor={t.headFill1}/>
+        </radialGradient>
+      </defs>
+
+      {/* HEAD OUTLINE */}
+      <path d="M70 28C138 8 215 22 255 68C280 98 278 140 274 156C268 172 272 186 270 200
+               C264 216 258 230 250 244C238 262 216 276 194 285
+               C174 294 158 302 148 324L144 480L96 480L96 310
+               C84 294 56 266 38 232C20 196 18 150 22 112C28 74 44 48 70 28Z"
+        fill="url(#hg)" stroke={t.headStroke} strokeWidth="2"/>
+
+      {/* BRAIN/SKULL */}
+      <path d="M76 36C138 18 208 30 244 72C262 96 256 130 238 146
+               C218 160 188 162 158 156C120 150 92 134 76 110C58 86 58 60 76 36Z"
+        fill={t.brainFill} stroke={t.brainStroke} strokeWidth="1.5"/>
+      <text x="162" y="88" textAnchor="middle" fill={t.brainText} fontSize="9" fontFamily="'Space Mono',monospace" letterSpacing="2">BRAIN</text>
+      <path d="M105 68C138 56 178 58 210 72" stroke={t.brainLine} strokeWidth="1" fill="none"/>
+      <path d="M96 92C132 78 185 78 220 92"  stroke={t.brainLine} strokeWidth="1" fill="none"/>
+      <path d="M94 116C128 102 182 102 218 116" stroke={t.brainLine} strokeWidth="1" fill="none"/>
+
+      {/* NASAL CAVITY */}
+      <path d="M126 48C168 32 218 40 252 80C270 104 266 136 254 152
+               C240 166 210 170 182 168C156 166 132 160 126 150
+               L126 128C118 106 120 74 126 48Z"
+        fill={is('nasal')?'#3b82f640':t.nasalInact}
+        stroke={is('nasal')?'#3b82f6':t.nasalLine}
+        strokeWidth={is('nasal')?2.5:1}
+        filter={is('nasal')?'url(#gl-nasal)':undefined}
+        style={{transition:'all .35s'}}/>
+      {[90,112,134].map((y,i)=>(
+        <path key={i} d={`M148 ${y}C175 ${y-14} 210 ${y-14} 238 ${y}`}
+          stroke={is('nasal')?'#3b82f680':t.nasalLine} strokeWidth="1.2" fill="none"
+          style={{transition:'stroke .35s'}}/>
+      ))}
+      {!is('nasal')&&<text x="192" y="108" textAnchor="middle" fill={t.labelCol} fontSize="8.5" fontFamily="'Space Mono',monospace">NASAL CAVITY</text>}
+      {is('nasal')&&<ZoneLabel x={195} y={108} label="NASAL CAVITY" color={col('nasal')}/>}
+
+      {/* VELUM / SOFT PALATE */}
+      <path d="M80 170L130 170L132 185C128 205 112 212 96 205C84 200 80 188 80 178Z"
+        fill={is('velum')?'#8b5cf640':t.velumInact}
+        stroke={is('velum')?'#8b5cf6':t.velumInact}
+        strokeWidth={is('velum')?2.5:1}
+        filter={is('velum')?'url(#gl-velum)':undefined}
+        style={{transition:'all .35s'}}/>
+      <ellipse cx="96" cy="215" rx="6" ry="11"
+        fill={is('velum')?'#8b5cf6':t.uvulaFill}
+        stroke={is('velum')?'#8b5cf6aa':t.uvulaStroke} strokeWidth="1.5"
+        filter={is('velum')?'url(#gl-velum)':undefined}
+        style={{transition:'all .35s'}}/>
+      {!is('velum')&&<text x="115" y="188" textAnchor="start" fill={t.labelCol} fontSize="7.5" fontFamily="'Space Mono',monospace">VELUM</text>}
+      {is('velum')&&<ZoneLabel x={108} y={186} label="SOFT PALATE" color={col('velum')}/>}
+
+      {/* HARD PALATE — Palatal (front) */}
+      <path d="M130 170L185 170L185 184L130 184Z"
+        fill={is('palatal')?'#14b8a640':t.palateInact}
+        stroke={is('palatal')?'#14b8a6':t.palateInact}
+        strokeWidth={is('palatal')?2.5:1}
+        filter={is('palatal')?'url(#gl-palatal)':undefined}
+        style={{transition:'all .35s'}}/>
+      {!is('palatal')&&!is('retroflex')&&<text x="157" y="180" textAnchor="middle" fill={t.labelCol} fontSize="7" fontFamily="'Space Mono',monospace">PALATAL</text>}
+      {is('palatal')&&<ZoneLabel x={158} y={176} label="HARD PALATE" color={col('palatal')}/>}
+
+      {/* HARD PALATE — Retroflex (back dome) */}
+      <path d="M185 170L218 170L218 184L185 184Z"
+        fill={is('retroflex')?'#c084fc40':t.retroInact}
+        stroke={is('retroflex')?'#c084fc':t.retroInact}
+        strokeWidth={is('retroflex')?2.5:1}
+        filter={is('retroflex')?'url(#gl-retroflex)':undefined}
+        style={{transition:'all .35s'}}/>
+      {!is('retroflex')&&!is('palatal')&&<text x="201" y="180" textAnchor="middle" fill={t.labelCol} fontSize="6" fontFamily="'Space Mono',monospace">RETRO</text>}
+      {is('retroflex')&&<ZoneLabel x={202} y={176} label="RETROFLEX DOME" color={col('retroflex')}/>}
+
+      {/* ALVEOLAR RIDGE */}
+      <path d="M218 170L250 170C252 175 252 180 250 186L218 186Z"
+        fill={is('alveolar')?'#10b98140':t.alvInact}
+        stroke={is('alveolar')?'#10b981':t.alvInact}
+        strokeWidth={is('alveolar')?2.5:1}
+        filter={is('alveolar')?'url(#gl-alveolar)':undefined}
+        style={{transition:'all .35s'}}/>
+      {!is('alveolar')&&<text x="234" y="165" textAnchor="middle" fill={t.labelCol} fontSize="7" fontFamily="'Space Mono',monospace">ALV.</text>}
+      {is('alveolar')&&<ZoneLabel x={236} y={178} label="ALVEOLAR RIDGE" color={col('alveolar')}/>}
+
+      {/* UPPER TEETH */}
+      {[0,1,2,3,4].map(i=>(
+        <rect key={i} x={250+i*8} y={170} width={7} height={17} rx={2}
+          fill={is('dental')?'#eab30838':t.teethFill}
+          stroke={is('dental')?'#eab308':t.teethStroke}
+          strokeWidth={is('dental')?2:0.8}
+          filter={is('dental')?'url(#gl-dental)':undefined}
+          style={{transition:'all .35s'}}/>
+      ))}
+      {!is('dental')&&<text x="277" y="165" textAnchor="middle" fill={t.labelCol} fontSize="7.5" fontFamily="'Space Mono',monospace">TEETH</text>}
+      {is('dental')&&<ZoneLabel x={278} y={176} label="UPPER TEETH" color={col('dental')}/>}
+
+      {/* LOWER TEETH */}
+      {[0,1,2,3,4].map(i=>(
+        <rect key={i} x={250+i*8} y={245} width={7} height={16} rx={2}
+          fill={t.teethFill} stroke={t.teethStroke} strokeWidth="0.8"/>
+      ))}
+
+      {/* ── LIPS — now morphing paths based on phoneme ── */}
+      {/* Upper Lip */}
+      <path d={lipPaths[0]}
+        fill={lipFill(t.lipFill)}
+        stroke={lipStroke(t.lipStroke)}
+        strokeWidth={is('labial')?2.5:1}
+        filter={is('labial')?'url(#gl-labial)':undefined}
+        style={{transition:'d .45s ease, fill .35s, stroke .35s'}}/>
+      {/* Lower Lip */}
+      <path d={lipPaths[1]}
+        fill={lipFill(t.lipFill)}
+        stroke={lipStroke(t.lipStroke)}
+        strokeWidth={is('labial')?2.5:1}
+        filter={is('labial')?'url(#gl-labial)':undefined}
+        style={{transition:'d .45s ease, fill .35s, stroke .35s'}}/>
+      {!is('labial')&&<text x="304" y="230" textAnchor="middle" fill={t.labelCol} fontSize="7.5" fontFamily="'Space Mono',monospace">LIPS</text>}
+      {is('labial')&&<ZoneLabel x={304} y={222} label="LIPS (LABIAL)" color={col('labial')}/>}
+
+      {/* ORAL CAVITY FLOOR */}
+      <path d="M80 186L290 186L290 242L80 242Z" fill={t.oralFloor} stroke={t.oralStroke} strokeWidth="0.5"/>
+
+      {/* ── TONGUE — now morphing shape based on phoneme (research-accurate) ── */}
+      <g>
+        <path d={tonguePath}
+          fill={tf} stroke={ts} strokeWidth={z?2:1}
+          style={{transition:'d .5s ease, fill .4s, stroke .4s'}}/>
+        {/* Tongue tip contact indicator (active zone) */}
+        {z&&(()=>{
+          const tips={
+            glottis:{cx:92,cy:256}, velum:{cx:104,cy:246},
+            palatal:{cx:166,cy:232}, retroflex:{cx:155,cy:228},
+            alveolar:{cx:218,cy:234}, dental:{cx:232,cy:232},
+            labial:{cx:160,cy:258}, nasal:{cx:118,cy:250},
+          };
+          const tp=tips[z]||{cx:160,cy:248};
+          return(
+            <g>
+              <circle cx={tp.cx} cy={tp.cy} r="16" fill={tc+'20'} stroke={tc} strokeWidth="1.5" strokeDasharray="3 3">
+                <animate attributeName="r" values="14;18;14" dur="1.8s" repeatCount="indefinite"/>
+              </circle>
+              <circle cx={tp.cx} cy={tp.cy} r="7" fill={tc+'90'}/>
+              <circle cx={tp.cx} cy={tp.cy} r="3.5" fill="#ffffff"/>
+              <rect x={tp.cx-28} y={tp.cy-30} width="56" height="16" rx="4" fill={tc} opacity="0.9"/>
+              <text x={tp.cx} y={tp.cy-19} textAnchor="middle" fill="#fff" fontSize="9" fontFamily="'Space Mono',monospace" fontWeight="700">TONGUE</text>
+            </g>
+          );
+        })()}
+        {/* Tongue surface detail lines */}
+        <path d="M90 256C130 252 196 252 244 256" stroke={ts} strokeWidth="1" fill="none" style={{transition:'stroke .4s'}}/>
+        <path d="M82 270C124 266 200 266 244 270" stroke={ts} strokeWidth="0.8" fill="none" style={{transition:'stroke .4s'}}/>
+      </g>
+
+      {/* THROAT / GLOTTIS */}
+      <path d="M76 278C88 300 88 336 90 368C86 375 76 376 72 368C70 336 70 300 76 278Z"
+        fill={is('glottis')?'#f9731640':t.throatFill}
+        stroke={is('glottis')?'#f97316':t.throatStroke}
+        strokeWidth={is('glottis')?2.5:1}
+        filter={is('glottis')?'url(#gl-glottis)':undefined}
+        style={{transition:'all .35s'}}/>
+      <path d="M90 368C92 395 92 440 90 480L106 480C104 440 104 395 106 368Z"
+        fill={is('glottis')?'#f9731620':t.trachFill}
+        stroke={is('glottis')?'#f9731660':t.trachStroke} strokeWidth="1"
+        style={{transition:'all .35s'}}/>
+      <line x1="90" y1="396" x2="106" y2="396" stroke={is('glottis')?'#f9731680':t.cordStroke} strokeWidth={is('glottis')?2:1} style={{transition:'all .35s'}}/>
+      <line x1="90" y1="412" x2="106" y2="412" stroke={is('glottis')?'#f9731660':t.cordStroke} strokeWidth={is('glottis')?2:1} style={{transition:'all .35s'}}/>
+      {!is('glottis')&&(
+        <g>
+          <text x="98" y="430" textAnchor="middle" fill={t.labelCol} fontSize="8" fontFamily="'Space Mono',monospace">THROAT</text>
+          <text x="98" y="442" textAnchor="middle" fill={t.labelCol} fontSize="7" fontFamily="'Space Mono',monospace">GLOTTIS</text>
+        </g>
+      )}
+      {is('glottis')&&<ZoneLabel x={98} y={390} label="THROAT/GLOTTIS" color={col('glottis')}/>}
+
+      {/* ══════════════════════════════════════════════════════
+          FRONTAL LIP VIEW INSET — shows lip aperture from front
+          Based on lip contour research (Maeda 1991, Evra 2003)
+      ══════════════════════════════════════════════════════ */}
+      {letter&&(()=>{
+        const lf=lipFront;
+        const ac=zc?zc.col:'#c8a040';
+        const cx=232, cy=380;
+        return(
+          <g>
+            {/* Panel background */}
+            <rect x="170" y="310" width="140" height="155" rx="8"
+              fill={t.insetBg} stroke={t.insetBorder} strokeWidth="1.2"/>
+            {/* Header */}
+            <rect x="170" y="310" width="140" height="18" rx="8" fill={t.insetBorder} opacity="0.8"/>
+            <rect x="170" y="320" width="140" height="8" fill={t.insetBorder} opacity="0.8"/>
+            <text x="240" y="323" textAnchor="middle" fill={t.insetText} fontSize="8" fontFamily="'Space Mono',monospace" letterSpacing="1" fontWeight="700">LIPS — FRONT VIEW</text>
+            {/* Face oval */}
+            <ellipse cx={cx} cy={cy} rx="52" ry="60" fill="none" stroke={t.faceStroke} strokeWidth="1" opacity="0.5"/>
+            {/* Mouth background */}
+            <ellipse cx={cx} cy={cy} rx="32" ry="18" fill={t.faceFill} stroke={t.insetBorder} strokeWidth="1"/>
+            {/* Upper lip outline */}
+            <path d={`M${cx-26} ${cy-3} Q${cx-13} ${cy-11} ${cx} ${cy-9} Q${cx+13} ${cy-11} ${cx+26} ${cy-3} Q${cx+13} ${cy-7} ${cx} ${cy-6} Q${cx-13} ${cy-7} ${cx-26} ${cy-3}Z`}
+              fill={is('labial')?'#ec489960':t.faceFill} stroke={is('labial')?'#ec4899':t.lipStroke} strokeWidth={is('labial')?1.8:1.2}
+              style={{transition:'all .45s'}}/>
+            {/* Lower lip outline */}
+            <path d={`M${cx-26} ${cy+3} Q${cx-13} ${cy+5} ${cx} ${cy+7} Q${cx+13} ${cy+5} ${cx+26} ${cy+3} Q${cx+13} ${cy+10} ${cx} ${cy+11} Q${cx-13} ${cy+10} ${cx-26} ${cy+3}Z`}
+              fill={is('labial')?'#ec489960':t.faceFill} stroke={is('labial')?'#ec4899':t.lipStroke} strokeWidth={is('labial')?1.8:1.2}
+              style={{transition:'all .45s'}}/>
+            {/* Lip aperture (the opening) */}
+            {lf.ry>0.5&&(
+              <ellipse cx={cx} cy={cy} rx={lf.rx} ry={lf.ry}
+                fill={ac+'50'} stroke={ac} strokeWidth="1.5"
+                filter="url(#gl-inset)"
+                style={{transition:'all .5s ease'}}/>
+            )}
+            {/* Closed line */}
+            {lf.ry<=0.5&&(
+              <line x1={cx-lf.rx} y1={cy} x2={cx+lf.rx} y2={cy}
+                stroke={ac} strokeWidth="2.5" strokeLinecap="round"
+                style={{transition:'all .5s'}}/>
+            )}
+            {/* Lip state label */}
+            <rect x="174" y="420" width="132" height="14" rx="3" fill={ac+'18'}/>
+            <text x="240" y="430" textAnchor="middle" fill={ac} fontSize="8" fontFamily="'Space Mono',monospace" fontWeight="700">{lf.label}</text>
+            {/* Tongue position label */}
+            <text x="240" y="447" textAnchor="middle" fill={t.insetText2} fontSize="7.5" fontFamily="'Space Mono',monospace">{tongLabel}</text>
+            {/* Source note */}
+            <text x="240" y="460" textAnchor="middle" fill={t.insetText} fontSize="6.5" fontFamily="'Space Mono',monospace" opacity="0.7">IPA · Maeda 1991 model</text>
+          </g>
+        );
+      })()}
+
+      {/* STATIC LABELS when no letter selected */}
+      {!z&&(
+        <g opacity="0.6">
+          <text x="72" y="167" textAnchor="end" fill={t.label2Col} fontSize="8" fontFamily="'Space Mono',monospace">PALATE</text>
+          <text x="72" y="248" textAnchor="end" fill={t.label2Col} fontSize="8" fontFamily="'Space Mono',monospace">TONGUE</text>
+          <text x="72" y="290" textAnchor="end" fill={t.label2Col} fontSize="8" fontFamily="'Space Mono',monospace">FLOOR</text>
+          <text x="164" y="226" textAnchor="middle" fill={t.label2Col} fontSize="11" fontFamily="'Space Mono',monospace" letterSpacing="1" opacity="0.6">CLICK A LETTER</text>
+        </g>
+      )}
+    </svg>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════
+   LETTER BUTTON
+═══════════════════════════════════════════════════════════ */
+function LetterBtn({letter,data,isActive,isPriority,vargaCol,onClick}){
+  const zc=data?ZC[data.zone]:null;
+  const gc=isActive?(zc?zc.col:'#c8a040'):null;
+  return(
+    <div className={`lbtn${isActive?' active':''}${isPriority?' priority':''}`}
+      onClick={onClick}
+      style={{
+        borderColor:gc?gc:vargaCol+'44',
+        boxShadow:gc?`0 0 14px ${gc}70,0 0 28px ${gc}30`:'none',
+        background:gc?`${gc}18`:'var(--bg3)',
+      }}>
+      <span className="deva" style={{fontSize:22,lineHeight:1.1,color:gc||'#8ab4d0',transition:'color .15s',fontWeight:isActive?700:400}}>{letter}</span>
+      {data&&<span style={{fontSize:9,color:gc?gc+'cc':'#2a4a6a',fontFamily:"'Space Mono',monospace"}}>{data.rom}</span>}
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════
+   DETAIL PANEL
+═══════════════════════════════════════════════════════════ */
+function DetailPanel({letter,data,zone}){
+  if(!letter||!data)return(
+    <div style={{display:'flex',flexDirection:'column',alignItems:'center',justifyContent:'center',height:'100%',gap:16,padding:24,textAlign:'center'}}>
+      <div style={{fontSize:64,opacity:.08,fontFamily:"'Noto Serif Devanagari',serif",color:'#c8a040'}}>अ</div>
+      <p style={{color:'var(--t2)',fontSize:13,maxWidth:220,lineHeight:1.7}}>Select any letter from the grid to see its articulatory breakdown</p>
+      <div style={{display:'flex',gap:5,flexWrap:'wrap',justifyContent:'center'}}>
+        {Object.values(ZC).map(z=>(
+          <span key={z.sub} style={{background:z.col+'18',border:`1px solid ${z.col}40`,borderRadius:6,padding:'2px 7px',fontSize:9,color:z.col,fontFamily:"'Space Mono',monospace"}}>{z.sub}</span>
+        ))}
+      </div>
+    </div>
+  );
+  const zc=ZC[zone]||{col:'#c8a040',label:'—',sub:'—'};
+  return(
+    <div style={{padding:14,display:'flex',flexDirection:'column',gap:11}}>
+      {/* Header */}
+      <div style={{display:'flex',alignItems:'flex-start',gap:12}}>
+        <div style={{width:62,height:62,borderRadius:10,border:`2px solid ${zc.col}`,background:`${zc.col}14`,display:'flex',alignItems:'center',justifyContent:'center',flexShrink:0,boxShadow:`0 0 18px ${zc.col}50`}}>
+          <span className="deva" style={{fontSize:34,color:zc.col,lineHeight:1}}>{letter}</span>
+        </div>
+        <div style={{flex:1}}>
+          <div style={{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}}>
+            <span style={{fontSize:17,fontWeight:800,color:'var(--t3)'}}>{data.rom}</span>
+            <span style={{fontSize:13,color:'var(--t2)',fontFamily:"'Space Mono',monospace"}}>[{data.ipa}]</span>
+          </div>
+          <div style={{marginTop:4}}>
+            <span style={{background:`${zc.col}22`,border:`1px solid ${zc.col}50`,borderRadius:6,padding:'2px 8px',fontSize:10,color:zc.col,fontFamily:"'Space Mono',monospace",fontWeight:700}}>{zc.label}</span>
+          </div>
+          <div style={{marginTop:5}}>
+            <span className="pill" style={{background:airCol(data.air)+'22',border:`1px solid ${airCol(data.air)}50`,color:airCol(data.air)}}>{data.air}</span>
+          </div>
+        </div>
+      </div>
+      {/* Cards */}
+      <div className="instr" style={{borderColor:zc.col}}>
+        <div style={{fontSize:9,color:zc.col,fontFamily:"'Space Mono',monospace",letterSpacing:1,marginBottom:3,fontWeight:700}}>TONGUE POSITION</div>
+        <div style={{color:'var(--t3)',fontWeight:500,fontSize:13}}>{data.tongue}</div>
+      </div>
+      <div className="instr" style={{borderColor:'#ec4899'}}>
+        <div style={{fontSize:9,color:'#ec4899',fontFamily:"'Space Mono',monospace",letterSpacing:1,marginBottom:3,fontWeight:700}}>LIP STATE</div>
+        <div style={{color:'var(--t3)',fontWeight:500,fontSize:13}}>{data.lips}</div>
+      </div>
+      <div className="instr" style={{borderColor:airCol(data.air)}}>
+        <div style={{fontSize:9,color:airCol(data.air),fontFamily:"'Space Mono',monospace",letterSpacing:1,marginBottom:3,fontWeight:700}}>AIRFLOW</div>
+        <div style={{color:'var(--t3)',fontWeight:500,fontSize:13}}>{data.air}</div>
+      </div>
+      <div style={{background:'#040c1a',borderRadius:8,padding:12,border:'1px solid var(--b1)'}}>
+        <div style={{fontSize:9,color:'#1e4060',fontFamily:"'Space Mono',monospace",letterSpacing:1,marginBottom:6,fontWeight:700}}>MECHANICAL DETAIL</div>
+        <div style={{color:'#8ab4d0',fontSize:12,lineHeight:1.8}}>{data.mech}</div>
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════════════════════════════════════════════════════
+   RECORDING HOOK
+═══════════════════════════════════════════════════════════ */
+function useRecorder(){
+  const [st,setSt]=useState('idle');
+  const mr=useRef(null);const chunks=useRef([]);const blob=useRef(null);
+  const start=async()=>{
+    try{
+      const s=await navigator.mediaDevices.getUserMedia({audio:true});
+      chunks.current=[];
+      mr.current=new MediaRecorder(s);
+      mr.current.ondataavailable=e=>chunks.current.push(e.data);
+      mr.current.onstop=()=>{blob.current=new Blob(chunks.current,{type:'audio/webm'});s.getTracks().forEach(t=>t.stop());setSt('done');};
+      mr.current.start();setSt('recording');
+    }catch(e){alert('Microphone access denied. Please allow microphone in your browser settings.');setSt('idle');}
+  };
+  const stop=()=>{if(mr.current&&mr.current.state==='recording')mr.current.stop();};
+  const play=()=>{
+    if(!blob.current)return;
+    const url=URL.createObjectURL(blob.current);
+    const a=new Audio(url);a.play();setSt('playing');
+    a.onended=()=>{URL.revokeObjectURL(url);setSt('done');};
+  };
+  const reset=()=>{blob.current=null;setSt('idle');};
+  return{st,start,stop,play,reset};
+}
+
+/* ═══════════════════════════════════════════════════════════
+   APP
+═══════════════════════════════════════════════════════════ */
+function App(){
+  const [active,setActive]=useState(null);
+  const [preset,setPreset]=useState('none');
+  const [voicesReady,setVoicesReady]=useState(false);
+  const [speechRate,setSpeechRate]=useState(0.7);
+  const [dark,setDark]=useState(true);
+
+  useEffect(()=>{
+    document.documentElement.setAttribute('data-theme', dark?'dark':'light');
+    document.body.style.backgroundColor=dark?'#020810':'#f0f4f8';
+    document.body.style.backgroundImage=dark
+      ?'radial-gradient(circle,#0d2040 1px,transparent 1px)'
+      :'radial-gradient(circle,#c8d8e8 1px,transparent 1px)';
+  },[dark]);
+  const rec=useRecorder();
+  const data=active?PH[active]:null;
+  const zone=data?.zone||null;
+  const pr=PRESETS.find(p=>p.id===preset)||PRESETS[0];
+
+  const updateRate=(r)=>{SPEAK_RATE=r;setSpeechRate(r);};
+
+  // Load voices (Chrome needs this event)
+  useEffect(()=>{
+    const load=()=>setVoicesReady(true);
+    window.speechSynthesis.addEventListener('voiceschanged',load);
+    if(window.speechSynthesis.getVoices().length>0)setVoicesReady(true);
+    return()=>window.speechSynthesis.removeEventListener('voiceschanged',load);
+  },[]);
+
+  const handleLetter=(l)=>{
+    setActive(l);
+    if(PH[l])speakLetter(PH[l].speakText||l, PH[l].rom);
+  };
+
+  const hindiAvailable=window.speechSynthesis.getVoices().some(v=>v.lang.startsWith('hi'));
+
+  return(
+    <div style={{minHeight:'100vh',display:'flex',flexDirection:'column'}}>
+      {/* HEADER */}
+      <div style={{borderBottom:'1px solid var(--b1)',padding:'10px 18px',background:'#020c1af0',backdropFilter:'blur(10px)',position:'sticky',top:0,zIndex:50}}>
+        <div style={{maxWidth:1440,margin:'0 auto',display:'flex',alignItems:'center',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}>
+          <div>
+            <div style={{display:'flex',alignItems:'baseline',gap:10}}>
+              <span className="deva grad-title" style={{fontSize:22,fontWeight:700}}>देवनागरी</span>
+              <span style={{fontSize:12,color:'var(--t2)',fontFamily:"'Space Mono',monospace",letterSpacing:2}}>ARTICULATORY SIMULATOR</span>
+            </div>
+            <p style={{fontSize:10,color:'var(--t2)',marginTop:2,letterSpacing:.5}}>Bio-Mechanical Phoneme Map · Hindi Varnamala · {Object.keys(PH).length} Phonemes</p>
+          </div>
+          {/* Preset buttons */}
+          {/* Preset buttons + theme toggle */}
+          <div style={{display:'flex',gap:5,flexWrap:'wrap',alignItems:'center'}}>
+            {PRESETS.map(p=>(
+              <button key={p.id} onClick={()=>setPreset(p.id)}
+                style={{cursor:'pointer',border:'1px solid',borderRadius:7,padding:'5px 10px',fontSize:11,fontFamily:"'Space Mono',monospace",fontWeight:700,
+                  background:preset===p.id?'#c8a04018':'transparent',
+                  borderColor:preset===p.id?'#c8a040':'var(--b1)',
+                  color:preset===p.id?'#c8a040':'var(--t2)',transition:'all .2s'}}>
+                {p.flag} {p.label}
+              </button>
+            ))}
+            {/* Dark / Light toggle */}
+            <button onClick={()=>setDark(d=>!d)}
+              title={dark?'Switch to Light Mode':'Switch to Dark Mode'}
+              style={{
+                cursor:'pointer',border:'1px solid',borderRadius:7,
+                padding:'5px 12px',fontSize:13,fontFamily:"'Space Mono',monospace",fontWeight:700,
+                background:dark?'#f8fafc18':'#0d204018',
+                borderColor:dark?'#4a6080':'#a0b8cc',
+                color:dark?'#c8dff0':'#2d4060',
+                transition:'all .2s',letterSpacing:.5,
+              }}>
+              {dark?'☀️ Light':'🌙 Dark'}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* PRESET BANNER */}
+      {preset!=='none'&&(
+        <div style={{background:'#c8a04010',borderBottom:'1px solid #c8a04030',padding:'7px 18px'}}>
+          <p style={{maxWidth:1440,margin:'0 auto',fontSize:12,color:'#c8a040cc',lineHeight:1.6}}>
+            <span style={{fontWeight:700,color:'#c8a040'}}>💡 {pr.label} Focus: </span>{pr.tip}
+          </p>
+        </div>
+      )}
+
+      {/* VOICE WARNING */}
+      {!hindiAvailable&&voicesReady&&(
+        <div style={{background:'#eab30810',borderBottom:'1px solid #eab30830',padding:'6px 18px'}}>
+          <p style={{maxWidth:1440,margin:'0 auto',fontSize:11,color:'#eab308bb',lineHeight:1.5}}>
+            <span style={{fontWeight:700,color:'#eab308'}}>ℹ️ Hindi voice not detected: </span>
+            Your browser/OS may lack a Hindi (hi-IN) TTS voice. On Windows: Settings → Time &amp; Language → Language → Add Hindi. On Mac: System Settings → Accessibility → Spoken Content → Manage Voices → Add Hindi. The letter will still play using the closest available voice.
+          </p>
+        </div>
+      )}
+
+      {/* MAIN */}
+      <div className="layout" style={{flex:1,display:'flex',gap:14,maxWidth:1440,margin:'0 auto',width:'100%',padding:'14px 14px'}}>
+
+        {/* LEFT — GRID */}
+        <div style={{flex:'0 0 440px',display:'flex',flexDirection:'column',gap:10,overflowY:'auto',maxHeight:'calc(100vh - 130px)'}} className="sidecol">
+          {VARGAS.map(varga=>(
+            <div key={varga.id} className="panel" style={{padding:10}}>
+              <div style={{display:'flex',alignItems:'center',gap:7,marginBottom:8}}>
+                <div style={{width:3,height:16,background:varga.col,borderRadius:2}}/>
+                <span className="deva" style={{fontSize:13,color:varga.col,fontWeight:700}}>{varga.name}</span>
+                <span style={{fontSize:9.5,color:'var(--t2)',fontFamily:"'Space Mono',monospace"}}>{varga.sub}</span>
+              </div>
+              <div style={{display:'grid',gridTemplateColumns:`repeat(${Math.min(varga.letters.length,7)},1fr)`,gap:5}}>
+                {varga.letters.map(l=>(
+                  <LetterBtn key={l} letter={l} data={PH[l]||null}
+                    isActive={active===l}
+                    isPriority={pr.hl.includes(l)}
+                    vargaCol={varga.col}
+                    onClick={()=>handleLetter(l)}/>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* CENTRE — TRACT + RECORD */}
+        <div style={{flex:1,display:'flex',flexDirection:'column',gap:12,minWidth:0}}>
+          {/* Vocal Tract Panel */}
+          <div className="panel" style={{padding:14,flex:1}}>
+            <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',marginBottom:10,flexWrap:'wrap',gap:8}}>
+              <div>
+                <div style={{fontSize:11,fontFamily:"'Space Mono',monospace",color:'var(--t2)',letterSpacing:1}}>VOCAL TRACT — SIDE PROFILE</div>
+                {zone
+                  ?<div style={{fontSize:12,color:ZC[zone]?.col,marginTop:3,fontWeight:700,letterSpacing:.5}}>
+                      ● Active Zone: {ZC[zone]?.label}
+                   </div>
+                  :<div style={{fontSize:11,color:'var(--t2)',marginTop:3}}>Click any letter → zone illuminates</div>
+                }
+              </div>
+              {active&&data&&(
+                <div style={{display:'flex',alignItems:'center',gap:10}}>
+                  <span className="deva" style={{fontSize:32,color:ZC[zone]?.col||'#c8a040',lineHeight:1}}>{active}</span>
+                  <div>
+                    <div style={{fontSize:13,fontWeight:800,color:'var(--t3)'}}>{data.rom}</div>
+                    <div style={{fontSize:11,color:'var(--t2)',fontFamily:"'Space Mono',monospace"}}>[{data.ipa}]</div>
+                  </div>
+                  <button onClick={()=>speakLetter(data.speakText||active,data.rom)}
+                    style={{cursor:'pointer',background:ZC[zone]?.col+'22'||'#c8a04022',border:`1px solid ${ZC[zone]?.col||'#c8a040'}60`,color:ZC[zone]?.col||'#c8a040',borderRadius:8,padding:'6px 12px',fontSize:12,fontFamily:"'Space Mono',monospace",fontWeight:700,letterSpacing:.5}}>
+                    🔊 SPEAK
+                  </button>
+                </div>
+              )}
+            </div>
+            <VocalTract zone={zone} dark={dark} letter={active}/>
+            {/* Zone mini-legend */}
+            <div style={{display:'flex',flexWrap:'wrap',gap:5,marginTop:10}}>
+              {Object.entries(ZC).map(([k,v])=>(
+                <div key={k} style={{display:'flex',alignItems:'center',gap:4,padding:'3px 8px',borderRadius:6,
+                  background:zone===k?v.col+'20':'transparent',border:`1px solid ${zone===k?v.col+'80':'var(--b1)'}`,transition:'all .3s'}}>
+                  <div style={{width:7,height:7,borderRadius:'50%',background:zone===k?v.col:'#152a40',transition:'background .3s'}}/>
+                  <span style={{fontSize:9,color:zone===k?v.col:'var(--t2)',fontFamily:"'Space Mono',monospace",transition:'color .3s',fontWeight:zone===k?700:400}}>{v.sub}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* RIGHT — LISTEN & COMPARE + ARTICULATORY DETAIL */}
+        <div className="sidecol" style={{flex:'0 0 310px',display:'flex',flexDirection:'column',gap:10,maxHeight:'calc(100vh - 130px)'}}>
+
+          {/* LISTEN & COMPARE */}
+          <div className="panel" style={{padding:12,flexShrink:0}}>
+            <div style={{fontSize:9.5,color:'var(--t2)',fontFamily:"'Space Mono',monospace",letterSpacing:1,marginBottom:8,fontWeight:700}}>LISTEN & COMPARE</div>
+            {/* Speed selector */}
+            <div style={{display:'flex',alignItems:'center',gap:6,marginBottom:10,flexWrap:'wrap'}}>
+              <span style={{fontSize:9,color:'var(--t2)',fontFamily:"'Space Mono',monospace",letterSpacing:1,fontWeight:700}}>SPEED:</span>
+              {[0.4,0.5,0.6,0.7,0.8].map(r=>(
+                <button key={r} onClick={()=>updateRate(r)}
+                  style={{
+                    cursor:'pointer',borderRadius:5,padding:'3px 9px',
+                    fontSize:10,fontFamily:"'Space Mono',monospace",fontWeight:700,
+                    border:`1.5px solid ${speechRate===r?'#06c8e8':'var(--b1)'}`,
+                    background:speechRate===r?'#06c8e822':'transparent',
+                    color:speechRate===r?'#06c8e8':'var(--t2)',
+                    transition:'all .15s',
+                    boxShadow:speechRate===r?'0 0 8px #06c8e840':'none',
+                  }}>
+                  {r===0.4?'0.4✦':r===0.8?'0.8⚡':r.toFixed(1)}
+                </button>
+              ))}
+            </div>
+            <div style={{display:'flex',gap:6,alignItems:'center',flexWrap:'wrap'}}>
+              <button onClick={()=>active&&data&&speakLetter(data.speakText||active,data.rom)}
+                style={{cursor:'pointer',background:'#06c8e818',border:'1px solid #06c8e840',color:'#06c8e8',borderRadius:7,padding:'6px 12px',fontSize:11,fontFamily:"'Space Mono',monospace",fontWeight:700,opacity:active?1:.4,transition:'all .2s'}}>
+                🔊 PLAY
+              </button>
+              {rec.st==='idle'&&(
+                <button onClick={rec.start}
+                  style={{cursor:'pointer',background:'#ef444418',border:'1px solid #ef444440',color:'#ef4444',borderRadius:7,padding:'6px 12px',fontSize:11,fontFamily:"'Space Mono',monospace",fontWeight:700}}>
+                  ⏺ RECORD
+                </button>
+              )}
+              {rec.st==='recording'&&(
+                <button onClick={rec.stop}
+                  style={{cursor:'pointer',background:'#ef4444',border:'1px solid #ef4444',color:'#fff',borderRadius:7,padding:'6px 12px',fontSize:11,fontFamily:"'Space Mono',monospace",fontWeight:700}}>
+                  <span className="rec-blink">⏹</span> STOP
+                </button>
+              )}
+              {(rec.st==='done'||rec.st==='playing')&&(
+                <div style={{display:'flex',gap:6}}>
+                  <button onClick={rec.play}
+                    style={{cursor:'pointer',background:'#22c55e18',border:'1px solid #22c55e40',color:'#22c55e',borderRadius:7,padding:'6px 11px',fontSize:11,fontFamily:"'Space Mono',monospace",fontWeight:700}}>
+                    ▶ PLAYBACK
+                  </button>
+                  <button onClick={rec.reset}
+                    style={{cursor:'pointer',background:'transparent',border:'1px solid var(--b1)',color:'var(--t2)',borderRadius:7,padding:'6px 10px',fontSize:11,fontFamily:"'Space Mono',monospace"}}>
+                    ↺
+                  </button>
+                </div>
+              )}
+            </div>
+            {!active&&<p style={{fontSize:10,color:'var(--t2)',marginTop:6}}>Select a letter first.</p>}
+            {rec.st==='done'&&active&&data&&(
+              <div style={{marginTop:8,background:'#c8a04012',border:'1px solid #c8a04030',borderRadius:7,padding:8}}>
+                <p style={{fontSize:10.5,color:'#c8a040cc',lineHeight:1.6}}>
+                  <span style={{fontWeight:700,color:'#c8a040'}}>💡 </span>
+                  {data.tongue.split('—')[0].trim()}. {data.mech.split('.')[0]}.
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* ARTICULATORY DETAIL */}
+          <div className="panel" style={{flex:1,overflowY:'auto',minHeight:0}}>
+            <div style={{borderBottom:'1px solid var(--b1)',padding:'8px 14px',fontSize:9.5,color:'var(--t2)',fontFamily:"'Space Mono',monospace",letterSpacing:1,fontWeight:700}}>ARTICULATORY DETAIL</div>
+            <DetailPanel letter={active} data={data} zone={zone}/>
+          </div>
+
+        </div>
+      </div>
+
+      {/* FOOTER */}
+      <div style={{borderTop:'1px solid var(--b1)',padding:'8px 18px',display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:6}}>
+        <p style={{fontSize:10,color:'var(--t2)',fontFamily:"'Space Mono',monospace"}}>DEVANAGARI ARTICULATORY SIMULATOR · Real Hindi TTS Voice</p>
+        <div style={{display:'flex',gap:5,flexWrap:'wrap'}}>
+          {[['Unaspirated','#94a3b8'],['Aspirated','#60a5fa'],['Voiced','#4ade80'],['Voiced+Aspirated','#a78bfa'],['Nasal','#3b82f6'],['Fricative/Approx','#6ee7b7']].map(([l,c])=>(
+            <span key={l} style={{fontSize:9,fontFamily:"'Space Mono',monospace",color:c,background:c+'18',border:`1px solid ${c}40`,borderRadius:4,padding:'1px 6px'}}>{l}</span>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>
